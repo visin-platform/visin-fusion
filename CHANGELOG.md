@@ -26,10 +26,11 @@ one, together with anything written by hand under Unreleased.
 - Test, visualize and resumed training read checkpoints as data only (`weights_only=True`): a checkpoint that
   holds anything else is refused instead of unpickled.
 - Lower bounds for every dependency, tested in CI at those versions: `numpy>=1.24`, `scipy>=1.10`,
-  `pandas>=2.0`, `opencv-python>=4.8`, `tensorboard>=2.14`, `tqdm>=4.64`, `psutil>=5.9`,
+  `pandas>=2.0`, `opencv-python>=4.8`, `tensorboard>=2.14`, `tqdm>=4.64`, `psutil>=5.9.4`, `Pillow>=9.2`,
   `nvidia-ml-py>=12.535`, and `torch>=2.4`, `torchvision>=0.19`. The `visin` extra needs `visin>=0.12` and no
   longer installs `requests`.
-- Python 3.11 or newer is required: 3.10 reached end of life in October 2026. CI tests 3.11 to 3.15.
+- Python 3.11 or newer is required: 3.10 reached end of life in October 2026. CI tests 3.11 to 3.15. The `onnx` extra
+  needs 3.14 or older until onnxruntime publishes wheels for 3.15.
 - A `visin:` dataset root no longer needs `VISIN_DATASET_URL` when `VISIN_URL` is set: the dataset service is the
   one that Visin names. `VISIN_DATASET_URL` still overrides it.
 

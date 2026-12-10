@@ -57,7 +57,7 @@ jobs:
       - name: Install (CPU torch)
         run: |
           pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
-          pip install -e '.[visin,dev,onnx]'
+          pip install -e '.[${{ matrix.python == '3.15' && 'visin,dev' || 'visin,dev,onnx' }}]'
       - name: Types (mypy)
         if: matrix.python == '3.12'
         run: mypy
