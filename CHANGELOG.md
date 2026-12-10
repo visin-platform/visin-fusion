@@ -10,6 +10,12 @@ one, together with anything written by hand under Unreleased.
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-10
+
+### Breaking changes
+
+- require Python 3.11 and visin 0.12, and drop thop, fvcore and GPUtil
+
 ### Changed
 
 - Benchmarks count FLOPs with PyTorch's own counter (`torch.utils.flop_counter`) and read GPU details through
@@ -37,14 +43,20 @@ one, together with anything written by hand under Unreleased.
 ### Fixed
 
 - The config schema loads on pydantic 2.0 (it refused the `model_` field names).
+- raise the Pillow and psutil floors to releases with Python 3.11 wheels, and test 3.15 without the onnx extra
 
+### Added
+
+- require Python 3.11 and visin 0.12, and drop thop, fvcore and GPUtil
+
+[Unreleased]: https://github.com/visin-platform/visin-fusion/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/visin-platform/visin-fusion/compare/v0.7.0...v0.8.0
 ## [0.7.0] - 2026-10-14
 
 ### Added
 
 - stop training when values go non-finite, and choose the precision
 
-[Unreleased]: https://github.com/visin-platform/visin-fusion/compare/v0.7.0...HEAD
 [0.7.0]: https://github.com/visin-platform/visin-fusion/compare/v0.6.0...v0.7.0
 
 ## [0.6.0] - 2026-10-12
