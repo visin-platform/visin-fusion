@@ -7,7 +7,7 @@ name = "visin-fusion"
 dynamic = ["version"]  # visin_fusion/_version.py, written by tools/release.py
 description = "Camera and LiDAR fusion models and training tools"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{name = "Toomas Tahves"}]
@@ -16,20 +16,27 @@ classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Science/Research",
     "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
     "Topic :: Scientific/Engineering :: Image Recognition",
 ]
 dependencies = [
-    "torch>=2.2", "torchvision>=0.17", "timm>=1.0", "einops>=0.7",
+    "torch>=2.4", "torchvision>=0.19", "timm>=1.0", "einops>=0.7",
     # The visin-fusion command and its stages import all of these.
-    "numpy", "scipy", "pydantic>=2", "tqdm", "tensorboard", "Pillow>=9.1", "opencv-python", "pandas",
-    "psutil", "nvidia-ml-py", "GPUtil", "thop", "fvcore",
+    # The floors are the versions CI's lowest-versions job installs and tests.
+    "numpy>=1.24", "scipy>=1.10", "pydantic>=2", "tqdm>=4.64", "tensorboard>=2.14", "Pillow>=9.1",
+    "opencv-python>=4.8", "pandas>=2.0", "psutil>=5.9", "nvidia-ml-py>=12.535",
 ]
 
 [project.optional-dependencies]
 train = []  # kept so `pip install visin-fusion[train]` still works; everything it named is now core
-visin = ["visin", "python-dotenv", "requests"]
-onnx = ["onnx>=1.16", "onnxruntime>=1.18"]  # optional CPU export and parity checks
+visin = ["visin>=0.12", "python-dotenv>=1.0"]  # visin.Datasets finds the dataset service from VISIN_URL since 0.12
+onnx = ["onnx>=1.17", "onnxruntime>=1.18", "onnxscript>=0.6.2", "torch>=2.9"]  # export, parity checks
 hf = ["huggingface_hub>=0.24"]  # hf:// models and hf: datasets; General.hub_repo
 
 dev = ["pytest", "pytest-cov", "coverage>=7.10", "ruff>=0.6", "mypy>=1.10", "pre-commit>=3.5", "build>=1.0", "twine>=6.1"]
@@ -60,7 +67,7 @@ version = {attr = "visin_fusion._version.__version__"}
 
 [tool.ruff]
 line-length = 120
-target-version = "py310"
+target-version = "py311"
 extend-exclude = ["venv*", "paper*", "build"]
 
 [tool.ruff.lint]
@@ -95,7 +102,7 @@ ignore = [
 
 [tool.mypy]
 # The modules that are fully annotated; add a path here as more of the package is. Third-party stubs may be
-# missing (timm, cv2, GPUtil, ...), so their imports are not errors.
+# missing (timm, cv2, ...), so their imports are not errors.
 files = [
   "visin_fusion/config",
   "visin_fusion/models",
@@ -107,7 +114,7 @@ files = [
   "visin_fusion/pipeline.py",
   "visin_fusion/data/preprocessing.py",
 ]
-python_version = "3.10"
+python_version = "3.11"
 ignore_missing_imports = true
 warn_unused_ignores = true
 

@@ -33,8 +33,7 @@ def test_benchmark_config_measures_the_model(tmp_path):
 
 
 def test_profiling_leaves_the_model_in_eval_mode():
-    # thop restores the training flag of the module it profiles; timing a model in training
-    # mode would be wrong (and fails for BatchNorm with batch size 1)
+    # timing a model in training mode would be wrong (and fails for BatchNorm with batch size 1)
     model = torch.nn.Sequential(torch.nn.Conv2d(3, 4, 3), torch.nn.BatchNorm2d(4))
     segmenter = torch.nn.Module()
     segmenter.forward = lambda rgb, lidar: model(rgb)
@@ -42,6 +41,55 @@ def test_profiling_leaves_the_model_in_eval_mode():
     segmenter.eval()
     common.count_flops(segmenter, torch.randn(1, 3, 8, 8), torch.randn(1, 3, 8, 8))
     assert not model.training
+
+
+class Queries(torch.nn.Module):
+    """A linear layer on an expanded parameter, as Mask2Former's decoder starts."""
+
+    def __init__(self):
+        super().__init__()
+        self.queries = torch.nn.Embedding(5, 8)
+        self.head = torch.nn.Linear(8, 3, bias=False)
+
+    def forward(self, rgb, lidar):
+        return self.head(self.queries.weight.unsqueeze(0).expand(rgb.shape[0], -1, -1))
+
+
+def test_flops_are_multiply_adds():
+    info = common.count_flops(Queries(), torch.randn(2, 3, 4, 4), torch.randn(2, 3, 4, 4))
+    assert info["flops_available"] and info["flops_method"].startswith("torch")
+    assert info["total_flops"] == 2 * 5 * 8 * 3  # batch x queries x in x out, one per multiply-add
+
+
+def test_counting_leaves_the_parameters_as_they_were():
+    model = Queries()
+    model.head.requires_grad_(False)
+    common.count_flops(model, torch.randn(1, 3, 4, 4), torch.randn(1, 3, 4, 4))
+    assert model.queries.weight.requires_grad and not model.head.weight.requires_grad
+
+
+def test_a_model_the_counter_cannot_follow_is_still_measured():
+    def forward(rgb, lidar):
+        raise RuntimeError("unsupported")
+
+    model = torch.nn.Module()
+    model.forward = forward
+    assert common.count_flops(model, torch.randn(1), torch.randn(1))["flops_available"] is False
+
+
+def test_system_info_describes_each_gpu(monkeypatch):
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(torch.cuda, "device_count", lambda: 1)
+    monkeypatch.setattr(torch.cuda, "get_device_name", lambda i: "Test GPU")
+    monkeypatch.setattr(torch.cuda, "get_device_properties", lambda i: type("P", (), {"total_memory": 2**30})())
+    monkeypatch.setattr(torch.cuda, "mem_get_info", lambda i: (2**29, 2**30))
+
+    def no_nvml(i):
+        raise ModuleNotFoundError("pynvml")
+
+    monkeypatch.setattr(torch.cuda, "temperature", no_nvml)
+    (gpu,) = common.system_info()["gpu_info"]
+    assert gpu == {"name": "Test GPU", "memory_total_mb": 1024, "memory_free_mb": 512, "temperature": None}
 
 
 def test_results_are_saved_and_linked_to_the_newest_epoch(tmp_path, monkeypatch):

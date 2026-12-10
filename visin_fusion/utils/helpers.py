@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Shared helpers: class counts, paths of frames and checkpoints, label relabelling, checkpoint saving and pruning."""
 
+import collections
 import glob
 import json
 import logging
 import os
+import pickle
 import random
 import re
 
@@ -354,6 +356,22 @@ def get_checkpoint_path_with_fallback(config):
         return checkpoint_paths[-1]  # Latest checkpoint
 
     return None
+
+
+def load_checkpoint(path: str | os.PathLike, device: torch.device | str) -> dict:
+    """A checkpoint read as data only (``weights_only=True``), so a file from elsewhere cannot run code.
+
+    Holds what :func:`save_model_dict` writes: tensors, plain values, and the ``Counter`` a MultiStepLR keeps its
+    milestones in. A file that needs anything more was not written by this package, and is refused by name.
+    """
+    torch.serialization.add_safe_globals([collections.Counter])
+    try:
+        return torch.load(path, map_location=device, weights_only=True)
+    except pickle.UnpicklingError as error:
+        raise ValueError(
+            f"{path} holds more than weights and plain values, so it is not loaded: only checkpoints this package "
+            f"wrote are read ({error})"
+        ) from error
 
 
 def save_model_dict(config, epoch, model, optimizer, epoch_uuid=None, scheduler=None):

@@ -4,7 +4,7 @@ Everything you need to train, test, visualize and benchmark a model is on this p
 
 ## 1. Install and run the sample
 
-This trains CLFTv2 for two epochs on a 28-frame sample dataset that ships with the package, on CPU or GPU, and takes a few minutes. You need Python 3.10 or newer.
+This trains CLFTv2 for two epochs on a 28-frame sample dataset that ships with the package, on CPU or GPU, and takes a few minutes. You need Python 3.11 or newer.
 
 ```bash
 python3 -m venv .venv && source .venv/bin/activate

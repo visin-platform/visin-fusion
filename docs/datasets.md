@@ -22,7 +22,8 @@ visin download zod    # ZOD, 3.6 GB; prints the folder
 
 Datasets go to `$VISIN_DATA_DIR`, by default `~/.cache/visin/datasets` (`/data` in the Docker image).
 An interrupted download resumes where it stopped, and a complete one is never downloaded again. The
-dataset service is `$VISIN_DATASET_URL`, by default `https://dataset-api.visin.eu`.
+dataset service is `$VISIN_DATASET_URL`, or, unset, the one the Visin at `$VISIN_URL` names (for the hosted
+Visin, `https://dataset-api.visin.eu`).
 
 ## Layout
 

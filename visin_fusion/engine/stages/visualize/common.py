@@ -23,7 +23,13 @@ from visin_fusion.engine.visualizer import Visualizer
 from visin_fusion.integrations.visualization_uploader import prediction_dataset
 from visin_fusion.logging_setup import configure_logging
 from visin_fusion.models.registry import from_config
-from visin_fusion.utils.helpers import get_annotation_path, get_device, get_lidar_path, get_model_path
+from visin_fusion.utils.helpers import (
+    get_annotation_path,
+    get_device,
+    get_lidar_path,
+    get_model_path,
+    load_checkpoint,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -39,7 +45,7 @@ def load_frames(path):
 def load_model(config, checkpoint, device):
     """The model with the checkpoint's weights (random init only: the weights come from the checkpoint)."""
     model = from_config(config, pretrained=False)
-    state = torch.load(checkpoint, map_location=device, weights_only=False)["model_state_dict"]
+    state = load_checkpoint(checkpoint, device)["model_state_dict"]
     model.load_state_dict(state)  # strict: a checkpoint for another model must not load
     return model.to(device).eval()
 

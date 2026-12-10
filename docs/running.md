@@ -241,7 +241,8 @@ visin-fusion export --checkpoint logs/run/published/epoch_99/checkpoint.pth \
 
 The graph includes softmax and outputs `[B, C, H, W]` probabilities. Inputs are named `rgb`, `lidar`, or
 both according to mode. The spatial size is static and comes from `model_info.transforms.resize`, with
-an optional `--size`; batch size is dynamic and the opset is 17. Metadata carries the model description,
+an optional `--size`; batch size is dynamic. The opset is the one your torch exports natively (20 on torch
+2.9), recorded in the result as `opset`. The `onnx` extra needs torch 2.9 or later. Metadata carries the model description,
 preprocessing, and source inference-file digest. Exporting a full training checkpoint first creates or
 reuses that same inference copy.
 

@@ -54,10 +54,10 @@ def type_name(annotation):
         return " or ".join(type_name(a) for a in present) + (" (optional)" if len(present) < len(args) else "")
     if origin is typing.Literal:
         return ", ".join(f"`{value}`" for value in args)
-    if isinstance(annotation, type) and issubclass(annotation, BaseModel):
-        return "section"
     if origin is not None:
         return f"{origin.__name__} of {', '.join(type_name(a) for a in args)}"
+    if isinstance(annotation, type) and issubclass(annotation, BaseModel):
+        return "section"
     return getattr(annotation, "__name__", str(annotation))
 
 

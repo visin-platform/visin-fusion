@@ -179,6 +179,7 @@ def test_pipeline(case, tmp_path, device, visin_mode):
         measured = json.load(f)["results"]
     assert [r["backbone"] for r in measured] == [preset(model)["CLI"]["backbone"]]
     assert measured[0]["fps"] > 0
+    assert measured[0]["flops_available"] and measured[0]["total_flops"] > 0
 
     if visin_mode == "offline":
         from visin_fusion.stored_models import file_digest

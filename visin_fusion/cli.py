@@ -24,6 +24,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+from visin_fusion._version import __version__
 from visin_fusion.config.config_schema import ConfigError, export_schema
 from visin_fusion.dataset_tools import dataset_stats, make_manifest, preview, project_lidar
 from visin_fusion.export import ExportError, export_onnx
@@ -166,7 +167,10 @@ def _lidar_paths(images, predictor, lidar_dir):
 
 
 def export(argv=None):
-    """Export one checkpoint to ONNX and compare its probabilities with PyTorch before offering it."""
+    """Export one checkpoint to ONNX and compare its probabilities with PyTorch before offering it.
+
+    The result is the only thing on stdout, as JSON; progress goes to stderr.
+    """
     parser = argparse.ArgumentParser(prog="visin-fusion export", description=export.__doc__)
     parser.add_argument("--checkpoint", required=True, help="the local checkpoint or inference copy to export")
     parser.add_argument("--format", choices=["onnx"], default="onnx")
@@ -186,7 +190,7 @@ def export(argv=None):
     if args.publish and (not args.run or not args.frames):
         parser.error("--publish requires --run and --frames for parity on actual sample frames")
     output = args.output or str(Path(args.checkpoint).with_suffix(".onnx"))
-    configure_logging()
+    configure_logging(stream=sys.stderr)
     try:
         frames = _export_frames(args.frames, args.dataset_root)
         result = export_onnx(args.checkpoint, output, frames=frames, size=args.size)
@@ -260,39 +264,58 @@ def space(argv=None):
     print(url)
 
 
-def main(argv=None):
-    """Dispatch ``visin-fusion <command>``: run, quickstart, predict, space, dataset or schema (see ``--help``)."""
-    args = list(sys.argv[1:] if argv is None else argv)
-    if args and args[0] == "schema":
-        if len(args) != 1:
-            raise SystemExit("usage: visin-fusion schema")
-        schema = export_schema()
-        print(json.dumps(schema, indent=2))
-        return None
-    usage = (
-        "usage: visin-fusion quickstart | visin-fusion run -c CONFIG [options] "
-        "| visin-fusion predict --checkpoint FILE --input PATH "
-        "--output DIR | visin-fusion export --checkpoint FILE --format onnx --frames LIST [--publish] "
-        "| visin-fusion space --model hf://org/name --space org/name-demo "
-        "| visin-fusion dataset manifest|project-lidar|stats|preview | visin-fusion schema"
+def schema(argv=None):
+    """Print the JSON schema of a config file, for editors and validation."""
+    if argv:
+        raise SystemExit("usage: visin-fusion schema")
+    print(json.dumps(export_schema(), indent=2))
+
+
+COMMANDS = {
+    "quickstart": (quickstart, "train, test, visualize and benchmark CLFTv2 on the bundled sample"),
+    "run": (run, "run a config through its stages: train, test, visualize, benchmark"),
+    "predict": (predict, "write a mask and an overlay for each camera image"),
+    "export": (export, "export a checkpoint to ONNX, checked against PyTorch"),
+    "space": (space, "create a Hugging Face Space to try a published model in the browser"),
+    "dataset": (dataset, "prepare your own dataset: manifest, project-lidar, stats, preview"),
+    "schema": (schema, "print the JSON schema of a config file"),
+}
+
+
+def usage():
+    """The top-level help: every command with its line."""
+    width = max(map(len, COMMANDS))
+    return "\n".join(
+        [
+            "usage: visin-fusion <command> [options]",
+            "",
+            "Train, test, run and publish camera and LiDAR segmentation models.",
+            "",
+            "commands:",
+            *(f"  {name:<{width}}  {line}" for name, (_, line) in COMMANDS.items()),
+            "",
+            "options:",
+            "  -h, --help     show this help and exit",
+            "  -V, --version  print the version and exit",
+            "",
+            "Run 'visin-fusion <command> -h' for a command's options.",
+        ]
     )
+
+
+def main(argv=None):
+    """Dispatch ``visin-fusion <command>`` to one of COMMANDS (see ``--help``)."""
+    args = list(sys.argv[1:] if argv is None else argv)
     if not args or args[0] in ("-h", "--help"):
-        print(usage)
+        print(usage())
         return None
-    command = args.pop(0)
-    if command == "export":
-        return export(args)
-    if command == "predict":
-        return predict(args)
-    if command == "space":
-        return space(args)
-    if command == "quickstart":
-        return quickstart(args)
-    if command == "dataset":
-        return dataset(args)
-    if command != "run":
-        raise SystemExit(usage)
-    return run(args)
+    if args[0] in ("-V", "--version"):
+        print(f"visin-fusion {__version__}")
+        return None
+    if args[0] not in COMMANDS:
+        raise SystemExit(f"visin-fusion: unknown command {args[0]!r}\n\n{usage()}")
+    command, _ = COMMANDS[args[0]]
+    return command(args[1:])
 
 
 if __name__ == "__main__":

@@ -125,8 +125,7 @@ class MSDeformAttn(nn.Module):
         query: torch.Tensor,  # [B, Lq, d_model]
         reference_points: torch.Tensor,  # [B, Lq, n_levels, 2] in [0,1] (y,x)
         value_flat: torch.Tensor,  # [B, sum_HW, d_model]
-        spatial_shapes: torch.Tensor,  # [n_levels, 2] long (H_l, W_l)
-        level_start_index: torch.Tensor,  # [n_levels] long
+        spatial_shapes: list[tuple[int, int]],  # (H_l, W_l) per level, in value_flat's order
     ) -> torch.Tensor:  # [B, Lq, d_model]
         """Multi-scale deformable attention of ``query`` over the flattened feature levels in ``value_flat``."""
         B, Lq, _ = query.shape
@@ -143,7 +142,7 @@ class MSDeformAttn(nn.Module):
         attn_w = attn_w.view(B, Lq, self.n_heads, self.n_levels, self.n_points)
 
         # Normalize offsets (pixel units) to [0,1] relative to each level size
-        shapes = spatial_shapes.float().to(query.device)  # [L, 2]
+        shapes = torch.tensor(spatial_shapes, dtype=torch.float32, device=query.device)  # [L, 2]
         off_norm = shapes[None, None, None, :, None, :]  # [1,1,1,L,1,2]
         norm_off = offsets / off_norm  # [B,Lq,H,L,P,2]
 
@@ -157,11 +156,8 @@ class MSDeformAttn(nn.Module):
 
         output = torch.zeros(B, Lq, self.n_heads, self.head_dim, device=query.device, dtype=query.dtype)
 
-        for l_idx in range(self.n_levels):
-            H_l = int(spatial_shapes[l_idx, 0])
-            W_l = int(spatial_shapes[l_idx, 1])
-            s = int(level_start_index[l_idx])
-
+        s = 0
+        for l_idx, (H_l, W_l) in enumerate(spatial_shapes):
             val_l = value[:, s : s + H_l * W_l]  # [B, HW, H, hd]
             val_l = val_l.view(B, H_l, W_l, self.n_heads, self.head_dim)
             val_l = val_l.permute(0, 3, 4, 1, 2)  # [B, H, hd, H_l, W_l]
@@ -178,6 +174,7 @@ class MSDeformAttn(nn.Module):
 
             w = attn_w[:, :, :, l_idx, :].unsqueeze(-1)  # [B,Lq,H,P,1]
             output = output + (sampled * w).sum(dim=3)  # [B,Lq,H,hd]
+            s += H_l * W_l
 
         output = output.reshape(B, Lq, self.d_model)
         return self.output_proj(output)
@@ -197,9 +194,9 @@ class MSDeformAttnEncoderLayer(nn.Module):
         )
         self.norm2 = nn.LayerNorm(d_model)
 
-    def forward(self, src, reference_points, spatial_shapes, level_start_index):
+    def forward(self, src, reference_points, spatial_shapes):
         """One encoder layer: deformable self-attention over the levels, then a feed-forward block."""
-        attn_out = self.deform_attn(src, reference_points, src, spatial_shapes, level_start_index)
+        attn_out = self.deform_attn(src, reference_points, src, spatial_shapes)
         src = self.norm1(src + attn_out)
         return self.norm2(src + self.ffn(src))
 
@@ -262,23 +259,21 @@ class MSDeformAttnPixelDecoder(nn.Module):
         Returns:
             multi_scale : list of encoded coarser scale tensors.
             pixel_features : finest [B, out_channels, H_0, W_0].
+
+        The level sizes stay Python ints rather than a tensor: torch.export (ONNX) cannot slice by a size read
+        back from a tensor.
         """
         B = features[0].shape[0]
 
         proj = [self.input_proj[i](f) + self.level_embed[i].view(1, -1, 1, 1) for i, f in enumerate(features)]
 
-        spatial_shapes = torch.tensor([[f.shape[2], f.shape[3]] for f in proj], dtype=torch.long, device=proj[0].device)
-        level_start_index = torch.zeros(len(proj), dtype=torch.long, device=proj[0].device)
-        cumsum = 0
-        for i, f in enumerate(proj):
-            level_start_index[i] = cumsum
-            cumsum += f.shape[2] * f.shape[3]
+        spatial_shapes = [(f.shape[2], f.shape[3]) for f in proj]
 
         src = torch.cat([f.flatten(2).permute(0, 2, 1) for f in proj], dim=1)
 
         # Reference points: normalised centre of each pixel, broadcast to all levels
         ref_list = []
-        for H_l, W_l in spatial_shapes.tolist():
+        for H_l, W_l in spatial_shapes:
             ref_y = (torch.arange(H_l, dtype=torch.float32, device=src.device) + 0.5) / H_l
             ref_x = (torch.arange(W_l, dtype=torch.float32, device=src.device) + 0.5) / W_l
             gy, gx = torch.meshgrid(ref_y, ref_x, indexing="ij")
@@ -289,13 +284,13 @@ class MSDeformAttnPixelDecoder(nn.Module):
         ref_pts = ref_pts.unsqueeze(0).expand(B, -1, -1, -1)  # [B, sum_HW, L, 2]
 
         for layer in self.encoder:
-            src = layer(src, ref_pts, spatial_shapes, level_start_index)
+            src = layer(src, ref_pts, spatial_shapes)
 
         encoded = []
-        for i, (H_l, W_l) in enumerate(spatial_shapes.tolist()):
-            s = int(level_start_index[i])
-            feat = src[:, s : s + H_l * W_l].permute(0, 2, 1).view(B, -1, H_l, W_l)
-            encoded.append(feat)
+        s = 0
+        for H_l, W_l in spatial_shapes:
+            encoded.append(src[:, s : s + H_l * W_l].permute(0, 2, 1).view(B, -1, H_l, W_l))
+            s += H_l * W_l
 
         pixel_features = self.mask_features(encoded[0])
         multi_scale = encoded[1:] if len(encoded) > 1 else encoded

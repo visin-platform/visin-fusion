@@ -33,7 +33,8 @@ visin-fusion run -c config.json
 Exported variables take precedence over the file. `VISIN_ENV_FILE` must point to an existing file;
 when it is set, that file takes precedence over the current directory's `.env`. The installed
 `visin_fusion` package are never searched for secrets.
-Set `VISIN_URL` to your deployment before reporting, and `VISIN_DATASET_URL` before resolving a `visin:` dataset root. Neither service address has a default.
+Set `VISIN_URL` to your deployment before reporting. A `visin:` dataset root uses `VISIN_DATASET_URL` when it is
+set, and otherwise the dataset service that the Visin at `VISIN_URL` names. With neither, there is no default.
 
 For Docker Compose, `.env` beside `compose.yml` is the default `env_file`, or pass an
 external file path:
@@ -106,7 +107,8 @@ visin sync
 | `visin_fusion/integrations/visualization_uploader.py` | `queue_visualizations` |
 
 All service addresses are explicit. A token without `VISIN_URL` is a configuration error, and
-`visin:` datasets require `VISIN_DATASET_URL`. For example, create a caller-owned `visin.env`:
+`visin:` datasets need `VISIN_DATASET_URL` or a `VISIN_URL` whose Visin names its dataset service. `VISIN_DATASET_URL`
+overrides that address. For example, create a caller-owned `visin.env`:
 
 ```sh
 VISIN_URL=https://vision-api.example.com

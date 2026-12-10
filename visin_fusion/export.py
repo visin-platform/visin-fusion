@@ -17,9 +17,10 @@ pixels may differ (a near-tie can flip). A failed check deletes the file.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -33,7 +34,6 @@ from visin_fusion.stored_models import file_digest, inference_checkpoint
 
 logger = logging.getLogger(__name__)
 
-OPSET = 17
 MAX_ABS_DIFF = 1e-4
 MAX_MISMATCH = 1e-4
 # A single-file ONNX is one protobuf, which cannot pass 2 GiB; larger weights need external data (several
@@ -63,16 +63,35 @@ class Probabilities(torch.nn.Module):
         self.model = model
         self.inputs = inputs_for(mode)
 
-    def forward(self, *tensors: torch.Tensor) -> torch.Tensor:
-        """``[batch, classes, H, W]`` probabilities for the tensors of ``self.inputs``, in that order."""
+    def forward(self, first: torch.Tensor, second: torch.Tensor | None = None) -> torch.Tensor:
+        """``[batch, classes, H, W]`` probabilities for the tensors of ``self.inputs``, in that order.
+
+        Two named parameters rather than ``*tensors``: torch.export handles a fixed signature on every version.
+        """
+        tensors = (first,) if second is None else (first, second)
         given = dict(zip(self.inputs, tensors, strict=True))
         return self.model(given.get("rgb"), given.get("lidar")).softmax(dim=1)
+
+
+@contextlib.contextmanager
+def _quiet_exporter() -> Iterator[None]:
+    """Hold the exporter's optimizer (onnxscript, onnx_ir) to warnings: at INFO it logs a line per graph node."""
+    loggers = [logging.getLogger(name) for name in ("onnxscript", "onnx_ir")]
+    levels = [each.level for each in loggers]
+    for each in loggers:
+        each.setLevel(max(each.getEffectiveLevel(), logging.WARNING))
+    try:
+        yield
+    finally:
+        for each, level in zip(loggers, levels, strict=True):
+            each.setLevel(level)
 
 
 def _runtime() -> tuple[Any, Any]:
     try:
         import onnx  # noqa: PLC0415 - optional extra
         import onnxruntime  # noqa: PLC0415 - optional extra
+        import onnxscript  # noqa: F401, PLC0415 - optional extra; torch.onnx's exporter needs it
     except ImportError as exc:
         raise ExportError(EXTRA_HINT) from exc
     return onnx, onnxruntime
@@ -98,7 +117,7 @@ def export_onnx(
     *,
     frames: Sequence[tuple[ImageInput, ImageInput | None]] = (),
     size: int | None = None,
-    opset: int = OPSET,
+    opset: int | None = None,
     source_sha256: str | None = None,
 ) -> dict[str, Any]:
     """Write ``checkpoint`` as ONNX to ``output`` and prove it agrees with the weights.
@@ -106,7 +125,12 @@ def export_onnx(
     ``frames`` are ``(camera, lidar)`` pairs the two are compared on (``lidar`` is ``None`` for a camera-only
     model); with none, they are compared on seeded random inputs, which says the graph was exported faithfully
     but not that it is right on real frames, and ``parity["frames"]`` is ``0``. ``size`` defaults to the
-    model's own input size.
+    model's own input size. ``opset`` defaults to the one this torch exports natively: asking for another makes
+    torch convert the graph, which fails for some models.
+
+    The example inputs have a batch of two, because torch.export fixes a dimension whose example size is 1. The
+    batch is ``Dim.DYNAMIC``: a named ``Dim`` fails when a model narrows its range (MaskFormer's attention
+    does), where this keeps the narrower range. Batches of one still run.
 
     Returns ``path``, ``size`` and ``sha256`` of the file, the ``inputs`` names, ``opset``, ``model_info``, and
     ``parity`` (``maxAbsDiff``, ``argmaxMismatchFraction``, ``frames``). Raises :class:`ExportError`.
@@ -130,11 +154,12 @@ def export_onnx(
     info = {**info, "transforms": {**info["transforms"], "resize": side}}
     wrapper = Probabilities(model, mode).eval()
     inputs = wrapper.inputs
-    example = tuple(torch.zeros(1, 3, side, side) for _ in inputs)
+    example = tuple(torch.zeros(2, 3, side, side) for _ in inputs)
+    batch = torch.export.Dim.DYNAMIC
 
     output.parent.mkdir(parents=True, exist_ok=True)
     try:
-        with torch.inference_mode():
+        with _quiet_exporter():
             torch.onnx.export(
                 wrapper,
                 example,
@@ -142,9 +167,10 @@ def export_onnx(
                 input_names=list(inputs),
                 output_names=[OUTPUT_NAME],
                 opset_version=opset,
-                dynamic_axes={name: {0: "batch"} for name in (*inputs, OUTPUT_NAME)},
-                dynamo=False,
+                dynamic_shapes=tuple({0: batch} for _ in inputs),
+                dynamo=True,
                 external_data=False,
+                verbose=False,
             )
     except Exception as exc:  # the exporter raises whatever the traced model does
         output.unlink(missing_ok=True)
@@ -155,6 +181,7 @@ def export_onnx(
         raise ExportError("the exported model is over 2 GiB, which a single ONNX file cannot hold")
 
     graph = onnx.load(str(output))
+    opset = next(entry.version for entry in graph.opset_import if entry.domain in ("", "ai.onnx"))
     for key, value in {
         "visin_fusion_version": __version__,
         "visin_fusion_model_info": json.dumps(info, default=str),

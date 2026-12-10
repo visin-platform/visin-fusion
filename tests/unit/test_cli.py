@@ -88,13 +88,28 @@ def test_main_schema_help_and_usage(capsys):
     schema = json.loads(capsys.readouterr().out)
     assert schema["x-schema-version"] == "2.0"
     cli.main(["--help"])
-    assert "visin-fusion run" in capsys.readouterr().out
+    assert "usage: visin-fusion <command>" in capsys.readouterr().out
     cli.main([])
-    assert "visin-fusion schema" in capsys.readouterr().out
+    assert "  schema " in capsys.readouterr().out
     with pytest.raises(SystemExit, match="usage: visin-fusion schema"):
         cli.main(["schema", "extra"])
-    with pytest.raises(SystemExit, match="usage: visin-fusion quickstart"):
+    with pytest.raises(SystemExit, match="unknown command 'unknown'"):
         cli.main(["unknown"])
+
+
+def test_help_lists_each_command_with_its_description(capsys):
+    cli.main(["-h"])
+    out = capsys.readouterr().out
+    for name, (_, line) in cli.COMMANDS.items():
+        assert f"  {name} " in out and line in out
+    assert all(len(line) <= 100 for line in out.splitlines())
+
+
+def test_version(capsys):
+    from visin_fusion import __version__
+
+    cli.main(["--version"])
+    assert capsys.readouterr().out == f"visin-fusion {__version__}\n"
 
 
 def test_the_pipeline_runs_from_python_with_a_config_dict(tmp_path, monkeypatch):

@@ -10,6 +10,33 @@ one, together with anything written by hand under Unreleased.
 
 ## [Unreleased]
 
+### Changed
+
+- Benchmarks count FLOPs with PyTorch's own counter (`torch.utils.flop_counter`) and read GPU details through
+  torch, so `thop`, `fvcore` and `GPUtil` are no longer dependencies. `total_flops` keeps its unit
+  (multiply-adds), but now includes the attention matmuls thop missed: transformer models report more than
+  before (on the ZOD examples, CLFTv2 35.4 instead of 30.9 GMACs, MaskFormer 25.6 instead of 17.3, Mask2Former
+  48.8 instead of 42.3; DeepLabV3+ unchanged at 44.5). `flops_method` is `torch (multiply-adds)`.
+- ONNX export uses the `torch.export`-based exporter. MaskFormer, which the old exporter could not export, now
+  does. The `onnx` extra needs torch 2.9 or later and installs `onnxscript`. The opset is torch's own (20 on
+  torch 2.9) and is reported in the result.
+- `visin-fusion export` writes only its JSON result to stdout; progress goes to stderr.
+- `visin-fusion --help` lists every command with a line on what it does, and `visin-fusion --version` prints the
+  version.
+- Test, visualize and resumed training read checkpoints as data only (`weights_only=True`): a checkpoint that
+  holds anything else is refused instead of unpickled.
+- Lower bounds for every dependency, tested in CI at those versions: `numpy>=1.24`, `scipy>=1.10`,
+  `pandas>=2.0`, `opencv-python>=4.8`, `tensorboard>=2.14`, `tqdm>=4.64`, `psutil>=5.9`,
+  `nvidia-ml-py>=12.535`, and `torch>=2.4`, `torchvision>=0.19`. The `visin` extra needs `visin>=0.12` and no
+  longer installs `requests`.
+- Python 3.11 or newer is required: 3.10 reached end of life in October 2026. CI tests 3.11 to 3.15.
+- A `visin:` dataset root no longer needs `VISIN_DATASET_URL` when `VISIN_URL` is set: the dataset service is the
+  one that Visin names. `VISIN_DATASET_URL` still overrides it.
+
+### Fixed
+
+- The config schema loads on pydantic 2.0 (it refused the `model_` field names).
+
 ## [0.7.0] - 2026-10-14
 
 ### Added
@@ -18,6 +45,7 @@ one, together with anything written by hand under Unreleased.
 
 [Unreleased]: https://github.com/visin-platform/visin-fusion/compare/v0.7.0...HEAD
 [0.7.0]: https://github.com/visin-platform/visin-fusion/compare/v0.6.0...v0.7.0
+
 ## [0.6.0] - 2026-10-12
 
 ### Added

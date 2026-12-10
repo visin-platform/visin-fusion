@@ -13,7 +13,6 @@ import logging
 import multiprocessing
 import sys
 
-import torch
 from torch.utils.data import DataLoader
 
 from visin_fusion.config.config import load_config
@@ -31,6 +30,7 @@ from visin_fusion.utils.helpers import (
     calculate_num_eval_classes,
     get_device,
     get_model_path,
+    load_checkpoint,
     num_workers,
     set_seed,
 )
@@ -86,7 +86,7 @@ def resume(config, model, setup, device):
         logger.info("No checkpoint found, training from the beginning")
         return 0
     logger.info("Resuming from %s", model_path)
-    checkpoint = torch.load(model_path, map_location=device, weights_only=False)
+    checkpoint = load_checkpoint(model_path, device)
 
     if general.get("transfer_learning", False):
         logger.info("Transfer learning: loading weights with the class head remapped")

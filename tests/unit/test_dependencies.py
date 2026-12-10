@@ -9,8 +9,8 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 PACKAGE = ROOT / "visin_fusion"
-OPTIONAL = {"visin", "dotenv", "huggingface_hub", "onnx", "onnxruntime"}
-DISTRIBUTIONS = {"PIL": "pillow", "cv2": "opencv-python", "GPUtil": "gputil", "pynvml": "nvidia-ml-py"}
+OPTIONAL = {"visin", "dotenv", "huggingface_hub", "onnx", "onnxruntime", "onnxscript"}
+DISTRIBUTIONS = {"PIL": "pillow", "cv2": "opencv-python", "pynvml": "nvidia-ml-py"}
 
 
 def imported_modules() -> dict[str, Path]:

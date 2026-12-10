@@ -13,7 +13,6 @@ import logging
 import sys
 
 import numpy as np
-import torch
 from torch.utils.data import DataLoader
 
 from visin_fusion.config.config import load_config
@@ -29,6 +28,7 @@ from visin_fusion.utils.helpers import (
     calculate_num_eval_classes,
     get_checkpoint_path_with_fallback,
     get_device,
+    load_checkpoint,
     num_workers,
     set_seed,
 )
@@ -52,7 +52,7 @@ OVERALL_KEYS = (
 def load_model(config, checkpoint, device):
     """The model with the checkpoint's weights (random init only: the weights come from the checkpoint)."""
     model = from_config(config, pretrained=False)
-    state = torch.load(checkpoint, map_location=device, weights_only=False)["model_state_dict"]
+    state = load_checkpoint(checkpoint, device)["model_state_dict"]
     model.load_state_dict(state)  # strict: a checkpoint for another model must not load
     return model.to(device).eval()
 

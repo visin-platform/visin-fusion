@@ -6,6 +6,7 @@ import torch
 from visin_fusion.config.config import prepare_config
 from visin_fusion.models.registry import from_config, training_setup
 from visin_fusion.sample import SAMPLE_DIR
+from visin_fusion.utils.helpers import load_checkpoint
 
 SAMPLE = SAMPLE_DIR
 
@@ -80,7 +81,27 @@ def test_schedule_survives_a_checkpoint(tmp_path):
         tmp_path / "c.pth",
     )
     _, _, resumed = setup_for("clftv2", General={"epochs": 20}, CLFTv2={"warmup_epochs": 5})
-    state = torch.load(tmp_path / "c.pth", weights_only=False)
+    state = load_checkpoint(tmp_path / "c.pth", "cpu")
     resumed.optimizer.load_state_dict(state["optimizer_state_dict"])
     resumed.scheduler.load_state_dict(state["scheduler_state_dict"])
     assert resumed.optimizer.param_groups[0]["lr"] == pytest.approx(setup.optimizer.param_groups[0]["lr"])
+
+
+@pytest.mark.parametrize(
+    ("preset", "overrides"),
+    [
+        ("clft", {}),
+        ("clftv2", {}),
+        ("maskformer", {}),
+        ("mask2former", {"Mask2Former": {"lr_scheduler": "step"}}),
+        *(("deeplabv3plus", {"DeepLabV3Plus": {"lr_scheduler": {"type": kind}}}) for kind in ("step", "plateau")),
+    ],
+)
+def test_every_schedule_a_preset_builds_resumes_from_a_data_only_checkpoint(tmp_path, preset, overrides):
+    _, _, setup = setup_for(preset, **overrides)
+    torch.save(
+        {"scheduler_state_dict": setup.scheduler.state_dict(), "optimizer_state_dict": setup.optimizer.state_dict()},
+        tmp_path / "c.pth",
+    )
+    _, _, resumed = setup_for(preset, **overrides)
+    resumed.scheduler.load_state_dict(load_checkpoint(tmp_path / "c.pth", "cpu")["scheduler_state_dict"])

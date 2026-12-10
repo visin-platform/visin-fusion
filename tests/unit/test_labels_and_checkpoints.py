@@ -7,7 +7,7 @@ import pytest
 import torch
 
 from visin_fusion.engine.epoch_ids import parse_checkpoint_name, training_uuid_for_epoch
-from visin_fusion.utils.helpers import relabel_annotation
+from visin_fusion.utils.helpers import load_checkpoint, relabel_annotation
 from visin_fusion.utils.metrics import find_overlap_exclude_bg_ignore
 
 
@@ -85,3 +85,36 @@ def test_epoch_uuids_are_deterministic():
     first = visin.epoch_uuid_for("c331414c-2513-49b7-b2f3-b41763307f0c", 0)
     assert first == visin.epoch_uuid_for("c331414c-2513-49b7-b2f3-b41763307f0c", 0)
     assert first != visin.epoch_uuid_for("c331414c-2513-49b7-b2f3-b41763307f0c", 1)
+
+
+class NotWeights:
+    """Stands in for anything a checkpoint from elsewhere could carry; unpickling it would run its code."""
+
+
+def test_a_checkpoint_with_its_optimizer_and_schedule_loads_as_data_only(tmp_path):
+    model = torch.nn.Linear(2, 2)
+    optimizer = torch.optim.AdamW(model.parameters())
+    warmup = torch.optim.lr_scheduler.LinearLR(optimizer, 0.1, total_iters=2)
+    steps = torch.optim.lr_scheduler.MultiStepLR(optimizer, [3, 5])  # milestones are a collections.Counter
+    scheduler = torch.optim.lr_scheduler.SequentialLR(optimizer, [warmup, steps], [2])
+    path = tmp_path / "epoch_3.pth"
+    torch.save(
+        {
+            "epoch": 3,
+            "model_state_dict": model.state_dict(),
+            "optimizer_state_dict": optimizer.state_dict(),
+            "scheduler_state_dict": scheduler.state_dict(),
+            "model_info": {"format": 1, "backbone": "clftv2", "plugins": []},
+        },
+        path,
+    )
+    checkpoint = load_checkpoint(path, "cpu")
+    assert checkpoint["epoch"] == 3
+    scheduler.load_state_dict(checkpoint["scheduler_state_dict"])
+
+
+def test_a_checkpoint_carrying_an_object_is_refused_by_name(tmp_path):
+    path = tmp_path / "foreign.pth"
+    torch.save({"model_state_dict": {}, "extra": NotWeights()}, path)
+    with pytest.raises(ValueError, match=r"foreign\.pth holds more than weights"):
+        load_checkpoint(path, "cpu")

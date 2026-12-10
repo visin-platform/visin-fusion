@@ -16,11 +16,11 @@ import os
 import sys
 import time
 
-import GPUtil
 import numpy as np
 import pandas as pd
 import psutil
 import torch
+from torch.utils.flop_counter import FlopCounterMode
 
 from visin_fusion.config.config import load_config
 from visin_fusion.engine.callbacks import Benchmark, configured_callbacks
@@ -28,15 +28,6 @@ from visin_fusion.logging_setup import configure_logging
 from visin_fusion.models.registry import from_config, model_section
 
 logger = logging.getLogger(__name__)
-
-try:
-    from thop import profile
-except ImportError:
-    profile = None
-try:
-    from fvcore.nn import FlopCountAnalysis
-except ImportError:
-    FlopCountAnalysis = None
 
 
 def find_config_files(paths):
@@ -93,22 +84,30 @@ def count_parameters(model):
 
 
 def count_flops(model, rgb, lidar):
-    """FLOPs of one forward pass, with thop, or fvcore if thop fails."""
+    """Multiply-adds of one forward pass, counted by PyTorch's own FLOP counter.
+
+    ``total_flops`` keeps the unit earlier versions reported (thop and fvcore count one per
+    multiply-add): PyTorch counts two, so its total is halved. Operations it has no formula for
+    (normalisation, activations) are not counted, as with fvcore.
+
+    Gradients are off while counting and restored after: under ``no_grad`` a view of a parameter still
+    requires grad but has no grad_fn, which the counter's module tracker cannot hook (Mask2Former's queries).
+    A model the counter cannot follow gets ``flops_available: False`` and keeps its other measurements.
+    """
     info = {"flops_available": False, "total_flops": None, "flops_giga": None, "flops_method": None}
-    attempts = []
-    if profile is not None:
-        attempts.append(("thop", lambda: profile(model, inputs=(rgb, lidar), verbose=False)[0]))
-    if FlopCountAnalysis is not None:
-        attempts.append(("fvcore", lambda: FlopCountAnalysis(model, (rgb, lidar)).total()))
-    for method, count in attempts:
-        try:
-            with torch.no_grad():
-                flops = count()
-        except Exception as e:  # profilers fail on some operations; the next one may not
-            logger.error("%s profiling failed: %s", method, e)
-            continue
-        info.update(flops_available=True, total_flops=flops, flops_giga=flops / 1e9, flops_method=method)
-        break
+    requires_grad = [p.requires_grad for p in model.parameters()]
+    model.requires_grad_(False)
+    try:
+        with torch.no_grad(), FlopCounterMode(display=False) as counter:
+            model(rgb, lidar)
+    except Exception as e:
+        logger.error("FLOP counting failed: %s", e)
+        return info
+    finally:
+        for parameter, flag in zip(model.parameters(), requires_grad, strict=True):
+            parameter.requires_grad_(flag)
+    flops = counter.get_total_flops() // 2
+    info.update(flops_available=True, total_flops=flops, flops_giga=flops / 1e9, flops_method="torch (multiply-adds)")
     return info
 
 
@@ -167,6 +166,28 @@ def measure_inference(model, rgb, lidar, device, num_runs, warmup_runs):
     return result
 
 
+def gpu_info(index):
+    """Name, memory and temperature of CUDA device ``index``; what the driver will not report is None.
+
+    The temperature comes through NVML (nvidia-ml-py), which torch maps to the CUDA device index.
+    """
+    info = {
+        "name": torch.cuda.get_device_name(index),
+        "memory_total_mb": torch.cuda.get_device_properties(index).total_memory / 2**20,
+        "memory_free_mb": None,
+        "temperature": None,
+    }
+    try:
+        info["memory_free_mb"] = torch.cuda.mem_get_info(index)[0] / 2**20
+    except RuntimeError as e:
+        logger.debug("No free memory for GPU %d: %s", index, e)
+    try:
+        info["temperature"] = torch.cuda.temperature(index)
+    except Exception as e:
+        logger.debug("No temperature for GPU %d: %s", index, e)
+    return info
+
+
 def system_info():
     """CPU, memory, Python, PyTorch and GPU details of this machine, as reported with the benchmark."""
     info = {
@@ -180,23 +201,7 @@ def system_info():
         "gpu_count": torch.cuda.device_count() if torch.cuda.is_available() else 0,
     }
     if torch.cuda.is_available():
-        gpus = GPUtil.getGPUs()
-        info["gpu_info"] = [
-            {
-                "name": gpus[i].name,
-                "memory_total_mb": gpus[i].memoryTotal,
-                "memory_free_mb": gpus[i].memoryFree,
-                "temperature": gpus[i].temperature,
-            }
-            if i < len(gpus)
-            else {
-                "name": torch.cuda.get_device_name(i),
-                "memory_total_mb": torch.cuda.get_device_properties(i).total_memory / 2**20,
-                "memory_free_mb": None,
-                "temperature": None,
-            }
-            for i in range(torch.cuda.device_count())
-        ]
+        info["gpu_info"] = [gpu_info(i) for i in range(torch.cuda.device_count())]
     return info
 
 

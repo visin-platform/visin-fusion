@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Code Style
 
-These follow the standards of the sibling client library, `/mnt/ml/projects/visin-py`. Where this repo does not meet one yet, new and touched code meets it; don't reformat unrelated files inside a feature commit.
+These follow the standards of the sibling client library, `/mnt/ml/projects/visin-platform/visin-py`. Where this repo does not meet one yet, new and touched code meets it; don't reformat unrelated files inside a feature commit.
 
 - AVOID inline comments in new code. Reasoning a reader needs goes in the docstring of the function or module, or in `docs/`. Existing comments stay until the code around them is touched. Delete commented-out code.
 - Every public module, class, function and method has a docstring. It says what the caller gets and any surprising contract, not what the code does line by line.
@@ -13,12 +13,12 @@ These follow the standards of the sibling client library, `/mnt/ml/projects/visi
 - Configuration is read through the validated schema in `visin_fusion/config/config_schema.py`. Don't add new `config["A"]["b"]` lookups for keys the schema doesn't declare, and don't add a setting without a schema entry, a default and a line in `docs/reference/config.md` (`python tools/make_config_reference.py`).
 - Imports live at the top of the file. A lazy import is for an optional dependency (the `visin` extra) and needs a reason in the docstring.
 - No mutable default arguments. `zip(..., strict=True)` unless lengths legitimately differ. Catch specific exceptions; a broad `except Exception` needs a logged reason, and `except: pass` is never acceptable.
-- `torch.load(..., weights_only=True)` for state dicts. `weights_only=False` only where a checkpoint carries optimizer or config objects, and only for checkpoints this project wrote.
+- Checkpoints are read as data only: `utils/helpers.load_checkpoint` (or `torch.load(..., weights_only=True)` for a bare state dict). Never `weights_only=False`: a checkpoint can come from a Hub or a Visin run, and unpickling one runs any code in it. Something new in a checkpoint goes through `torch.serialization.add_safe_globals` there.
 - Keep functions small. As a guide, flag anything over 50 statements, 12 branches or 5 parameters. Group related parameters into a config dataclass instead of adding a sixth.
 - Share, don't copy. A layer or loss used by more than one model lives once in `visin_fusion/models/` and is imported. Before writing a helper, grep for it.
 - Public names are the ones exported from `visin_fusion/__init__.py` and `visin_fusion.models`. Anything else may change freely.
 - Don't edit `CHANGELOG.md` release sections or `visin_fusion/_version.py` by hand. The Release workflow builds both from Conventional Commit messages (`tools/release.py`). Only add a line under `## [Unreleased]` for something a commit subject cannot say.
-- Python 3.10+ at runtime. Core dependencies are everything the `visin-fusion` command and its stages import (the models' `torch`, `torchvision`, `timm`, `einops`, plus `numpy`, `pydantic`, `tensorboard` and so on), so a plain `pip install visin-fusion` works; add a new import to `dependencies` in the same commit. Only `visin` integration packages go behind an extra.
+- Python 3.11+ at runtime. Core dependencies are everything the `visin-fusion` command and its stages import (the models' `torch`, `torchvision`, `timm`, `einops`, plus `numpy`, `pydantic`, `tensorboard` and so on), so a plain `pip install visin-fusion` works; add a new import to `dependencies` in the same commit. Only `visin` integration packages go behind an extra.
 
 ## Commands
 
@@ -81,12 +81,12 @@ Tests import from `visin_fusion.*` only. `tests/unit/` runs in seconds on CPU an
 - **Adding a model**: architecture in `models/`, a `register_model(...)` call in `models/registry.py` (it adds the schema's `BACKBONES` entry; `docs/add-a-model.md`), a preset in `config/presets/`, a line in `PRESETS` in `tests/e2e/test_pipelines.py`, then `python tools/make_config_reference.py` and `python tools/generate_model_diagrams.py`.
 - **A config option**: `config/config_schema.py`, regenerate `docs/reference/config.md`, document in `docs/configs.md`.
 - **A new callback event**: a dataclass, its `on_*` method and an `EVENT_HANDLERS` entry in `engine/callbacks.py`, the emitting engine, and every callback that cares (`docs/running.md#callbacks`).
-- **Visin reporting**: `integrations/visin.py`; see `docs/visin.md`. Look at `/mnt/ml/projects/visin-py` (`CLAUDE.md`, `src/visin/__init__.py`) before changing how this repo calls `visin`.
+- **Visin reporting**: `integrations/visin.py`; see `docs/visin.md`. Look at `/mnt/ml/projects/visin-platform/visin-py` (`CLAUDE.md`, `src/visin/__init__.py`) before changing how this repo calls `visin`.
 - **A dataset**: no code; a `dataset.json` manifest (`docs/datasets.md`).
 
 ## Source of Truth Elsewhere
 
-- **The Visin client**: `/mnt/ml/projects/visin-py`. Its public API is what `integrations/` may call. A signature change there is a dependency bump here.
+- **The Visin client**: `/mnt/ml/projects/visin-platform/visin-py`. Its public API is what `integrations/` may call. A signature change there is a dependency bump here.
 - **The Visin server and its OpenAPI spec**: `/mnt/ml/projects/visin`.
 
 ## Making a Change

@@ -45,3 +45,4 @@ paper_sam
 
 # HPC credentials
 slurms/hpc/env.sh
+.lowest/

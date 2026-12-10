@@ -3,6 +3,7 @@ dataset service."""
 
 import io
 import json
+import os
 import threading
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -27,7 +28,16 @@ def sample_zip():
 
 
 @pytest.fixture
-def visin(tmp_path, monkeypatch):
+def no_visin_settings(tmp_path, monkeypatch):
+    """No Visin address from the environment, an env file or the developer's ``visin login``."""
+    for name in ("VISIN_URL", "VISIN_API_URL", "VISIN_DATASET_URL", "VISIN_TOKEN", "VISIN_ENV_FILE"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("VISIN_CONFIG", str(tmp_path / "no-config"))
+    monkeypatch.setattr(visin_datasets, "load_environment", lambda: None)
+
+
+@pytest.fixture
+def visin(tmp_path, monkeypatch, no_visin_settings):
     """A Visin dataset API serving the sample dataset as 'ZOD'; counts the zip downloads."""
     archive = sample_zip()
     state = {"downloads": 0, "size": len(archive)}
@@ -47,7 +57,9 @@ def visin(tmp_path, monkeypatch):
 
         def do_GET(self):
             base = f"http://127.0.0.1:{self.server.server_port}"
-            if self.path.startswith("/api/datasets?"):
+            if self.path == "/api/.well-known/visin":
+                self.send(200, json.dumps({"datasetApiUrl": base}).encode())
+            elif self.path.startswith("/api/datasets?"):
                 data = [{"id": "abc123", "name": "ZOD", "archive": {"size": state["size"]}}]
                 self.send(200, json.dumps({"success": True, "data": data}).encode())
             elif self.path == "/api/datasets/abc123/download":
@@ -72,7 +84,6 @@ def visin(tmp_path, monkeypatch):
     threading.Thread(target=server.serve_forever, daemon=True).start()
     monkeypatch.setenv("VISIN_DATASET_URL", f"http://127.0.0.1:{server.server_port}")
     monkeypatch.setenv("VISIN_DATA_DIR", str(tmp_path / "data"))
-    monkeypatch.delenv("VISIN_TOKEN", raising=False)
     yield state, archive, tmp_path / "data"
     server.shutdown()
 
@@ -94,10 +105,15 @@ def test_a_downloaded_dataset_is_used_again_without_downloading(visin):
     assert state["downloads"] == 1
 
 
-def test_a_missing_dataset_service_is_a_configuration_error(monkeypatch):
-    monkeypatch.delenv("VISIN_DATASET_URL", raising=False)
-    monkeypatch.setattr(visin_datasets, "load_environment", lambda: None)
-    with pytest.raises(ValueError, match="VISIN_DATASET_URL"):
+def test_the_dataset_service_is_found_from_visin_url_alone(visin, monkeypatch):
+    state, _, data = visin
+    monkeypatch.setenv("VISIN_URL", os.environ.pop("VISIN_DATASET_URL"))
+    assert Path(visin_datasets.resolve_root("visin:zod")).is_relative_to(data)
+    assert state["downloads"] == 1
+
+
+def test_a_missing_dataset_service_is_a_configuration_error(no_visin_settings):
+    with pytest.raises(ValueError, match="VISIN_DATASET_URL, or VISIN_URL"):
         visin_datasets.resolve_root("visin:zod")
 
 

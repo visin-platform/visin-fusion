@@ -23,6 +23,12 @@ class TinySegmentation(torch.nn.Module):
         return self.layer(rgb if rgb is not None else lidar)
 
 
+def exporter():
+    """onnx and onnxruntime, skipping the test without the onnx extra (onnxscript is what torch exports with)."""
+    pytest.importorskip("onnxscript")
+    return pytest.importorskip("onnx"), pytest.importorskip("onnxruntime")
+
+
 @pytest.fixture
 def model(tmp_path, monkeypatch):
     net = TinySegmentation().eval()
@@ -41,8 +47,7 @@ def model(tmp_path, monkeypatch):
     ("mode", "names"), [("rgb", ["rgb"]), ("lidar", ["lidar"]), ("cross_fusion", ["rgb", "lidar"])]
 )
 def test_real_onnx_runtime_matches_pytorch_and_graph_records_preprocessing(model, tmp_path, mode, names):
-    onnx = pytest.importorskip("onnx")
-    runtime = pytest.importorskip("onnxruntime")
+    onnx, runtime = exporter()
     _net, info, path = model
     info["mode"] = mode
     camera = Image.fromarray(np.arange(16 * 12 * 3, dtype=np.uint8).reshape(12, 16, 3))
@@ -64,8 +69,7 @@ def test_real_onnx_runtime_matches_pytorch_and_graph_records_preprocessing(model
 
 
 def test_failed_or_nonfinite_parity_deletes_the_export(model, tmp_path, monkeypatch):
-    pytest.importorskip("onnx")
-    pytest.importorskip("onnxruntime")
+    exporter()
     for diff in (1e-3, float("nan"), 1e-4):
         monkeypatch.setattr(
             export, "_parity", lambda *args, gap=diff: {"maxAbsDiff": gap, "argmaxMismatchFraction": 0, "frames": 1}
@@ -82,16 +86,18 @@ def test_missing_export_extra_has_an_install_hint(monkeypatch):
         export._runtime()
 
 
-def test_cli_resolves_frame_list_and_requires_real_frames_for_publication(model, tmp_path, capsys):
-    pytest.importorskip("onnx")
-    pytest.importorskip("onnxruntime")
+def test_cli_resolves_frame_list_and_requires_real_frames_for_publication(model, tmp_path, capsys, monkeypatch):
+    exporter()
     camera = tmp_path / "camera"
     camera.mkdir()
     Image.new("RGB", (16, 12), "red").save(camera / "frame.png")
     frames = tmp_path / "frames.txt"
     frames.write_text("camera/frame.png\n")
+    streams = []
+    monkeypatch.setattr(cli, "configure_logging", lambda **kwargs: streams.append(kwargs.get("stream")))
     cli.main(["export", "--checkpoint", str(model[2]), "--frames", str(frames), "--output", str(tmp_path / "out.onnx")])
     assert json.loads(capsys.readouterr().out)["parity"]["frames"] == 1
+    assert streams == [sys.stderr]
     with pytest.raises(SystemExit):
         cli.main(["export", "--checkpoint", str(model[2]), "--publish", "--run", "run"])
     with pytest.raises(SystemExit):
@@ -106,3 +112,14 @@ def test_runtime_nonfinite_probabilities_are_never_accepted_as_zero_difference(m
     wrapper = export.Probabilities(model[0], "rgb")
     with pytest.raises(export.ExportError, match="nonfinite probabilities"):
         export._parity(runtime, wrapper, tmp_path / "unused.onnx", model[1], [], 8)
+
+
+def test_the_exporter_optimizer_logs_only_warnings_while_exporting():
+    import logging
+
+    optimizer = logging.getLogger("onnxscript")
+    optimizer.setLevel(logging.DEBUG)
+    with export._quiet_exporter():
+        assert not optimizer.isEnabledFor(logging.INFO) and optimizer.isEnabledFor(logging.WARNING)
+    assert optimizer.level == logging.DEBUG
+    optimizer.setLevel(logging.NOTSET)

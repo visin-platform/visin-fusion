@@ -40,9 +40,13 @@ def register_backbone(name: str, section: str, modes: tuple[str, ...]) -> None:
 
 
 class Strict(BaseModel):
-    """Base of the schema's sections: an unknown key is an error, which catches typos before a run starts."""
+    """Base of the schema's sections: an unknown key is an error, which catches typos before a run starts.
 
-    model_config = ConfigDict(extra="forbid")
+    ``model_path`` and other ``model_`` names are config keys, so pydantic's reserved ``model_`` prefix is turned
+    off (later versions only warn about it; 2.0 refused the class).
+    """
+
+    model_config = ConfigDict(extra="forbid", protected_namespaces=())
 
 
 class CLI(Strict):

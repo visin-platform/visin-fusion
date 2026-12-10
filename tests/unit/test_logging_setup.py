@@ -46,3 +46,13 @@ def test_environment_sets_the_threshold(monkeypatch):
     with bare_root() as root:
         configure_logging()
         assert root.level == logging.ERROR
+
+
+def test_a_command_whose_stdout_is_its_result_logs_to_stderr(capsys):
+    import sys
+
+    with bare_root():
+        configure_logging(stream=sys.stderr)
+        logging.getLogger("visin_fusion.test").info("Exported")
+    captured = capsys.readouterr()
+    assert captured.out == "" and captured.err == "Exported\n"

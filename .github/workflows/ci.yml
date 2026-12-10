@@ -47,7 +47,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python: ["3.10", "3.12", "3.13"]
+        python: ["3.11", "3.12", "3.13", "3.14", "3.15"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -71,6 +71,30 @@ jobs:
           path: .coverage.*
           include-hidden-files: true
           if-no-files-found: error
+
+  lowest:
+    # The floors in pyproject.toml, proven: every direct dependency at the lowest version it allows.
+    name: Unit tests (lowest versions)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install uv
+      - name: Core and the visin and hf extras, on torch 2.4
+        # torch without its dependencies first, from the CPU index, so the lowest resolve picks numpy and Pillow
+        run: |
+          uv venv --python 3.11 .lowest
+          VIRTUAL_ENV=.lowest uv pip install --no-deps "torch==2.4.*" "torchvision==0.19.*" --index-url https://download.pytorch.org/whl/cpu
+          VIRTUAL_ENV=.lowest uv pip install --resolution lowest-direct -e '.[visin,hf]'
+          VIRTUAL_ENV=.lowest uv pip install pytest
+          .lowest/bin/python -m pytest -q tests/unit
+      - name: The onnx extra, on torch 2.9
+        run: |
+          VIRTUAL_ENV=.lowest uv pip install --no-deps "torch==2.9.*" "torchvision==0.24.*" --index-url https://download.pytorch.org/whl/cpu
+          VIRTUAL_ENV=.lowest uv pip install --resolution lowest-direct -e '.[visin,hf,onnx]'
+          .lowest/bin/python -m pytest -q tests/unit/test_export.py
 
   e2e:
     name: End-to-end (${{ matrix.model }})
